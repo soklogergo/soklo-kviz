@@ -97,6 +97,8 @@
   };
 
   K.modeName = function (m) { return { solo: 'Egyéni', pair: 'Páros', trio: 'Hármas', two: 'Két nagy csapat' }[m] || m; };
+  K.diffName = function (d) { return { easy: 'Könnyű', medium: 'Közepes', hard: 'Nehéz', mix: 'Vegyes' }[d] || ''; };
+  K.humorName = function (h) { return { low: 'Visszafogott', mid: 'Közepes', high: 'Magas', mix: 'Vegyes' }[h] || ''; };
   K.teamName = function (st, id) { for (var i = 0; i < st.teams.length; i++) if (st.teams[i].id === id) return st.teams[i].name; return ''; };
 
   // ---------- kérdés nézet ----------
@@ -104,7 +106,7 @@
   K.questionHTML = function (st, opts) {
     var q = st.question, y = st.you, rv = st.reveal;
     var pre = K.now() < q.startsAt && st.phase === 'question';
-    var h = '<div class="qhead"><span class="qno">' + (st.qIndex + 1) + ' / ' + st.qTotal + '</span><span class="cat">' + K.esc(q.cat) + '</span>';
+    var h = '<div class="qhead"><span class="qno">' + (st.qIndex + 1) + ' / ' + st.qTotal + '</span><span class="cat">' + K.esc(q.cat) + (q.d ? ' · ' + K.diffName(q.d) : '') + '</span>';
     if (st.phase === 'question' && !pre) h += '<span class="secs" data-secs>' + Math.max(0, Math.ceil((q.endsAt - K.now()) / 1000)) + '</span>';
     else h += '<span></span>';
     h += '</div>';

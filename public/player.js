@@ -27,7 +27,21 @@
     } else { view = 'pin'; renderPin(); }
   }
 
-  socket.on('state', function (s) { st = s; view = 'game'; render(); });
+  socket.on('state', function (s) { if (!K.store.get(SKEY) && !joining) return; st = s; view = 'game'; render(); });
+  socket.on('closed', function () {
+    K.store.del(SKEY); st = null; lastKey = ''; pin = '';
+    try { history.replaceState(null, '', location.pathname); } catch (x) {}
+    renderPin('A játékmester bezárta a játékot.');
+  });
+  // logó: vissza a PIN-képernyőre
+  K.$('#home').addEventListener('click', function (e) {
+    e.preventDefault();
+    if (st && st.phase !== 'final' && !window.confirm('Kilépsz a játékból?')) return;
+    if (st) socket.emit('player:leave');
+    K.store.del(SKEY); st = null; lastKey = ''; pin = ''; view = 'pin';
+    try { history.replaceState(null, '', location.pathname); } catch (x) {}
+    renderPin(); window.scrollTo(0, 0);
+  });
   socket.on('kicked', function () {
     K.store.del(SKEY); st = null; view = 'pin'; pin = '';
     app.innerHTML = '<div class="narrow center" style="margin-top:40px"><h2>A házigazda eltávolított a játékból.</h2><button class="btn" id="again">Újracsatlakozás</button></div>';
