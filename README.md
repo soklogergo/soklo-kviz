@@ -3,7 +3,7 @@
 Node.js + Socket.IO szerver. Minden telefon a szerver órájához igazodik, így a kérdések, a visszaszámlálás és a ranglista mindenkinél egyszerre jelenik meg.
 
 ## Használat
-- **Házigazda (master link):** `https://<a-te-címed>/host`. Itt állítod be a menetet: részt veszel-e, az időkorlátot (10–30 mp), a kérdések számát (5–100), a módot (egyéni / páros / hármas / két nagy csapat) és az anonim módot. Ezután jelenik meg a QR-kód és a PIN.
+- **Házigazda (master link):** `https://<a-te-címed>/host`. Itt állítod be a menetet: részt veszel-e, az időkorlátot (10–30 mp), a kérdések számát (5–100), a nehézséget, a humorszintet, a módot (egyéni / páros / hármas / két nagy csapat) és az anonim módot. A logóra kattintva a játékmester a beállításokhoz, a játékos a PIN-képernyőre jut vissza. Ezután jelenik meg a QR-kód és a PIN.
 - **Játékosok:** beolvassák a QR-kódot (vagy a `https://<a-te-címed>` oldalon beírják a PIN-t), megadják a nevüket, csapatos módban csapatot választanak.
 - A házigazda gombbal lép tovább: kérdés → helyes válasz → ranglista → következő kérdés. Anonim módban nincs menet közbeni visszajelzés és ranglista, a kérdések maguktól követik egymást, a sorrend a végén derül ki.
 - Ha valakinek lezár a telefonja vagy újratölti az oldalt, automatikusan visszakerül a játékba.
@@ -25,7 +25,8 @@ A `/host` oldalon a QR-kód a gép helyi hálózati címére mutat, így az ugya
 Bármilyen Node 18+ tárhely megfelel, amely támogatja a WebSocketet (Railway, Fly.io, saját VPS). A játékok a memóriában élnek: újraindításkor a folyamatban lévő menet elveszik.
 
 ## Fájlok
-- `questions.js` – a 100 kérdés (helyes, 2 helytelen, 1 vicces válasszal), szabadon bővíthető
+- `kerdesek-konnyu.js`, `kerdesek-kozepes.js`, `kerdesek-nehez.js` – 900 kérdés (nehézségenként 3 × 100: visszafogott / közepes / magas humor), mindegyik 1 helyes, 2 helytelen és 1 vicces válasszal
+- `questions.js` – összefésüli a három kérdésfájlt
 - `server.js` – játéklogika, pontozás, időzítés
 - `public/` – a felület (világos/sötét mód, `logo.png`)
 

@@ -6,7 +6,11 @@ const crypto = require('crypto');
 const express = require('express');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
-const BANK = require('./questions');
+const BANK = require('./questions'); // [{ d, h, cat, q, ok, w1, w2, fun }]
+const DORDER = { easy: 0, medium: 1, hard: 2 };
+function poolFor(d, h) { return BANK.filter((x) => (d === 'mix' || x.d === d) && (h === 'mix' || x.h === h)); }
+const META = {};
+for (const d of ['mix', 'easy', 'medium', 'hard']) for (const h of ['mix', 'low', 'mid', 'high']) META[d + '.' + h] = poolFor(d, h).length;
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC_URL = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
@@ -22,7 +26,11 @@ const TEAM_NAMES = ['Sasok', 'Medvék', 'Rókák', 'Farkasok', 'Hiúzok', 'Bagly
 
 const app = express();
 app.disable('x-powered-by');
-app.use(express.static(path.join(__dirname, 'public'), { maxAge: '1h', extensions: ['html'] }));
+// A weboldal fájljai a public mappában vagy (ha szétszórva töltötték fel) a főmappában is lehetnek
+const PUB = require('fs').existsSync(path.join(__dirname, 'public', 'index.html')) ? path.join(__dirname, 'public') : __dirname;
+const ALLOWED = /^\/(index\.html|host\.html|host|style\.css|common\.js|player\.js|host\.js|logo\.png)?$/;
+app.use((req, res, next) => (PUB === __dirname && req.path !== '/healthz' && !ALLOWED.test(req.path) ? res.status(404).send('Nem található') : next()));
+app.use(express.static(PUB, { maxAge: '1h', extensions: ['html'] }));
 app.get('/healthz', (req, res) => res.send('ok'));
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -86,17 +94,22 @@ function autoAssign(g) {
 // ---------- játék létrehozása ----------
 function createGame(settings, origin) {
   const pin = newPin();
+  const difficulty = ['mix', 'easy', 'medium', 'hard'].includes(settings.difficulty) ? settings.difficulty : 'mix';
+  const humor = ['mix', 'low', 'mid', 'high'].includes(settings.humor) ? settings.humor : 'mix';
+  const pool = poolFor(difficulty, humor);
   const s = {
     hostPlays: !!settings.hostPlays,
     timeLimit: clamp(settings.timeLimit, 10, 30, 20),
-    count: clamp(settings.count, 5, BANK.length, 15),
+    count: clamp(settings.count, 5, pool.length, 15),
+    difficulty, humor,
     mode: ['solo', 'pair', 'trio', 'two'].includes(settings.mode) ? settings.mode : 'solo',
     anonymous: !!settings.anonymous,
   };
-  const picked = shuffle([...Array(BANK.length).keys()]).slice(0, s.count).map((i) => {
-    const [cat, text, ok, w1, w2, fun] = BANK[i];
-    const opts = shuffle([{ t: ok, k: 'ok' }, { t: w1, k: 'no' }, { t: w2, k: 'no' }, { t: fun, k: 'fun' }]);
-    return { cat, text, answers: opts.map((o) => o.t), correct: opts.findIndex((o) => o.k === 'ok'), funny: opts.findIndex((o) => o.k === 'fun') };
+  let chosen = shuffle(pool.slice()).slice(0, s.count);
+  if (difficulty === 'mix') chosen.sort((a, b) => DORDER[a.d] - DORDER[b.d]); // vegyes: könnyűtől a nehéz felé
+  const picked = chosen.map((x) => {
+    const opts = shuffle([{ t: x.ok, k: 'ok' }, { t: x.w1, k: 'no' }, { t: x.w2, k: 'no' }, { t: x.fun, k: 'fun' }]);
+    return { cat: x.cat, d: x.d, text: x.q, answers: opts.map((o) => o.t), correct: opts.findIndex((o) => o.k === 'ok'), funny: opts.findIndex((o) => o.k === 'fun') };
   });
   let base = PUBLIC_URL || origin || '';
   let lan = null;
@@ -226,14 +239,14 @@ function publicState(g) {
   const qi = g.qIndex;
   const st = {
     pin: g.pin, phase: g.phase, serverNow: Date.now(),
-    settings: { mode: s.mode, timeLimit: s.timeLimit, count: s.count, anonymous: s.anonymous, hostPlays: s.hostPlays },
+    settings: { mode: s.mode, timeLimit: s.timeLimit, count: s.count, anonymous: s.anonymous, hostPlays: s.hostPlays, difficulty: s.difficulty, humor: s.humor },
     qIndex: qi, qTotal: g.questions.length,
     players: activePlayers(g).map((p) => ({ id: p.id, name: p.name, team: p.team, connected: p.connected, isHost: p.isHost })),
     teams: g.teams.map((t) => ({ id: t.id, name: t.name, color: t.color, size: membersOf(g, t.id).length })),
     teamSize: teamSize(s.mode),
   };
   if (q && (g.phase === 'question' || g.phase === 'reveal' || g.phase === 'board' || g.phase === 'locked')) {
-    st.question = { cat: q.cat, text: q.text, answers: q.answers, startsAt: g.startsAt, endsAt: g.endsAt };
+    st.question = { cat: q.cat, d: q.d, text: q.text, answers: q.answers, startsAt: g.startsAt, endsAt: g.endsAt };
     st.answered = activePlayers(g).filter((p) => p.answers[qi]).length;
     st.total = activePlayers(g).length;
   }
@@ -292,6 +305,7 @@ io.on('connection', (socket) => {
   const bind = (g) => { socket.data.pin = g.pin; g.sockets.add(socket.id); };
 
   socket.on('time', (cb) => ack(cb, Date.now()));
+  socket.on('meta', (cb) => ack(cb, META));
 
   socket.on('host:create', async (data, cb) => {
     data = data || {};
@@ -328,6 +342,13 @@ io.on('connection', (socket) => {
     pruneTeams(g); broadcast(g, true);
   });
   socket.on('host:end', () => { const g = game(); if (g && socket.data.isHost) finish(g); });
+  // a játékmester bezárja a játékot (logó / Mégse): a játékosok visszakerülnek a PIN-képernyőre
+  socket.on('host:close', () => {
+    const g = game(); if (!g || !socket.data.isHost) return;
+    clearTimer(g);
+    for (const sid of g.sockets) { const so = io.sockets.sockets.get(sid); if (so && so.id !== socket.id) so.emit('closed'); if (so) { so.data.pin = null; so.data.playerId = null; so.data.isHost = false; } }
+    games.delete(g.pin);
+  });
 
   socket.on('player:check', (pin, cb) => {
     const g = games.get(String(pin || '').trim());
@@ -389,7 +410,12 @@ io.on('connection', (socket) => {
 
   socket.on('player:leave', () => {
     const g = game(); const p = g && g.players.get(socket.data.playerId);
-    if (g && p && g.phase === 'lobby' && !p.isHost) { g.players.delete(p.id); pruneTeams(g); socket.data.playerId = null; broadcast(g, true); }
+    if (!g) return;
+    if (p && !p.isHost) {
+      if (g.phase === 'lobby') { g.players.delete(p.id); pruneTeams(g); } else { p.connected = false; p.socketId = null; }
+    }
+    g.sockets.delete(socket.id); socket.data.playerId = null; socket.data.pin = null;
+    broadcast(g, true);
   });
 
   socket.on('disconnect', () => {
